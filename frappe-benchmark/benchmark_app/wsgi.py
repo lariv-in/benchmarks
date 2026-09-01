@@ -64,6 +64,16 @@ def application(environ, start_response):
         _handle_websocket(ws)
         return []
 
+    # Frappe's whitelist layer treats application/json as method kwargs and
+    # rejects a raw integer body ("42") with 417. The benchmark spec is
+    # plaintext; force that content type on task submit.
+    if (
+        environ.get("REQUEST_METHOD") == "POST"
+        and re.match(r"^/api/task/?$", path)
+        and (environ.get("CONTENT_TYPE") or "").startswith("application/json")
+    ):
+        environ["CONTENT_TYPE"] = "text/plain"
+
     # --- HTTP route rewriting ---
     for pattern, target in _ROUTES:
         m = pattern.match(path)

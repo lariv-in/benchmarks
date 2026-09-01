@@ -1,7 +1,11 @@
 [
-    "tabInstalled Application",
-    "tabInstalled",
+    "tabSingles",
+    "tabBenchmark",
+    "tabError",
     "tabNavbar",
-    "tabNavbar Item",
-    "tabSingles"
+    "tabInstalled Application",
+    "tabError Log",
+    "tabInstalled",
+    "tabBenchmark Article",
+    "tabNavbar Item"
 ]

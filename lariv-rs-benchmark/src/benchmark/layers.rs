@@ -18,9 +18,8 @@ use serde_json::Value;
 
 use lariv_rs::components::ObjectList;
 use lariv_rs::layers::{
-    CreateEntity, DeleteEntity, FormErrorsTag, FormValuesTag, HasCreateState, HasDeleteState,
-    HasFormMapsRef, HasLoadState, HasUpdateState, LayerContrib, LayerRequest,
-    LayerStep, LoadById, UpdateEntity, ViewLayer, cons_tagged,
+    DeleteEntity, HasDeleteState, HasLoadState, LayerContrib, LayerRequest, LayerStep, LoadById,
+    ViewLayer, cons_tagged,
 };
 use lariv_rs::tag::Tagged;
 use lariv_rs::traits::get::GetByTag;
@@ -37,6 +36,50 @@ pub struct ArticlesTag;
 pub struct ArticleTag;
 
 const LIST_PAGE_SIZE: u32 = 12;
+
+/// Context key for parsed form field values. Kept locally after lariv-rs dropped
+/// the generic create/update layers in favor of typed HTML forms.
+pub struct FormValuesTag;
+
+/// Context key for form field errors.
+pub struct FormErrorsTag;
+
+/// Create a record from form values held on the run context.
+pub trait CreateEntity: Send + Sync {
+    type Model: Clone + Send + Sync + 'static;
+    type State: Sync;
+
+    fn create_from_form(
+        state: &Self::State,
+        values: &HashMap<String, String>,
+    ) -> impl Future<Output = Result<Self::Model, String>> + Send;
+
+    fn created_id(model: &Self::Model) -> i64;
+}
+
+pub trait HasCreateState<C: CreateEntity> {
+    fn create_state(&self) -> &C::State;
+}
+
+/// Update an existing model from form values.
+pub trait UpdateEntity: Send + Sync {
+    type Model: Clone + Send + Sync + 'static;
+    type State: Sync;
+
+    fn update_from_form(
+        state: &Self::State,
+        model: Self::Model,
+        values: &HashMap<String, String>,
+    ) -> impl Future<Output = Result<Self::Model, String>> + Send;
+}
+
+pub trait HasUpdateState<U: UpdateEntity> {
+    fn update_state(&self) -> &U::State;
+}
+
+pub trait HasFormMapsRef {
+    fn form_values(&self) -> &HashMap<String, String>;
+}
 
 // ---------------------------------------------------------------------------
 // JSON form parsing (Go DummyForm.ParseForm)
@@ -79,11 +122,11 @@ pub fn layer_request(
     uri: Uri,
     headers: HeaderMap,
     path: HashMap<String, String>,
-    query: HashMap<String, String>,
 ) -> LayerRequest {
     let mut req = LayerRequest::new(method, uri, headers);
-    req.path = path;
-    req.query = query;
+    for (k, v) in path {
+        req.path.insert(k, v);
+    }
     req
 }
 
@@ -166,7 +209,11 @@ impl LoadById for ArticleLoader {
     type State = BenchmarkState;
 
     async fn load_by_id(state: &Self::State, id: i64) -> Option<Self::Model> {
-        ArticleEntity::find_by_id(id).one(&state.db).await.ok().flatten()
+        ArticleEntity::find_by_id(id)
+            .one(&state.db)
+            .await
+            .ok()
+            .flatten()
     }
 }
 
@@ -190,10 +237,7 @@ impl CreateEntity for ArticleCreator {
             updated_at: Set(now),
             ..Default::default()
         };
-        model
-            .insert(&state.db)
-            .await
-            .map_err(|e| e.to_string())
+        model.insert(&state.db).await.map_err(|e| e.to_string())
     }
 
     fn created_id(model: &Self::Model) -> i64 {
@@ -226,10 +270,6 @@ impl UpdateEntity for ArticleUpdater {
         active.updated_at = Set(Utc::now().fixed_offset());
         active.update(&state.db).await.map_err(|e| e.to_string())
     }
-
-    fn success_url(_model: &Self::Model) -> String {
-        String::new()
-    }
 }
 
 pub struct ArticleDeleter;
@@ -251,7 +291,11 @@ impl DeleteEntity for ArticleDeleter {
     }
 }
 
-async fn load_articles_list(state: &BenchmarkState, title: &str, page: u32) -> ObjectList<article::Model> {
+async fn load_articles_list(
+    state: &BenchmarkState,
+    title: &str,
+    page: u32,
+) -> ObjectList<article::Model> {
     let mut query = ArticleEntity::find();
     if !title.is_empty() {
         query = query.filter(article::Column::Title.contains(title));
@@ -328,12 +372,9 @@ where
         Acc: Send + 'a,
     {
         async move {
-            let title = req.query.get("title").cloned().unwrap_or_default();
-            let page = req
-                .query
-                .get("page")
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(1);
+            let query = parse_query(&req.uri);
+            let title = query.get("title").cloned().unwrap_or_default();
+            let page = query.get("page").and_then(|p| p.parse().ok()).unwrap_or(1);
             let list = load_articles_list(ctx.load_state(), &title, page).await;
             LayerStep::Continue(cons_tagged::<ArticlesTag, _, _>(list, acc))
         }
@@ -471,11 +512,7 @@ where
     {
         async move {
             if req.method != Method::POST {
-                return LayerStep::Continue(with_form_maps(
-                    HashMap::new(),
-                    HashMap::new(),
-                    acc,
-                ));
+                return LayerStep::Continue(with_form_maps(HashMap::new(), HashMap::new(), acc));
             }
             let model = acc.head.value.clone();
             let values = ctx.form_values().clone();
@@ -536,10 +573,7 @@ fn with_form_maps<Acc>(
     Tagged<FormValuesTag, HashMap<String, String>>,
     HCons<Tagged<FormErrorsTag, HashMap<String, String>>, Acc>,
 > {
-    cons_tagged::<FormValuesTag, _, _>(
-        values,
-        cons_tagged::<FormErrorsTag, _, _>(errors, acc),
-    )
+    cons_tagged::<FormValuesTag, _, _>(values, cons_tagged::<FormErrorsTag, _, _>(errors, acc))
 }
 
 // ---------------------------------------------------------------------------
@@ -677,9 +711,7 @@ where
     where
         Acc: Send + 'a,
     {
-        async move {
-            LayerStep::Done(StatusCode::NO_CONTENT.into_response())
-        }
+        async move { LayerStep::Done(StatusCode::NO_CONTENT.into_response()) }
     }
 }
 
@@ -756,9 +788,8 @@ pub async fn run_article_list(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let query = parse_query(&uri);
     let mut ctx = BenchmarkViewCtx::new(state, HashMap::new());
-    let mut req = layer_request(method, uri, headers, HashMap::new(), query);
+    let mut req = layer_request(method, uri, headers, HashMap::new());
     run_list_stack(&mut ctx, &mut req).await
 }
 
@@ -769,9 +800,8 @@ pub async fn run_article_create(
     headers: HeaderMap,
     form_values: HashMap<String, String>,
 ) -> Response {
-    let query = parse_query(&uri);
     let mut ctx = BenchmarkViewCtx::new(state, form_values);
-    let mut req = layer_request(method, uri, headers, HashMap::new(), query);
+    let mut req = layer_request(method, uri, headers, HashMap::new());
     run_create_stack(&mut ctx, &mut req).await
 }
 
@@ -782,9 +812,8 @@ pub async fn run_article_detail(
     headers: HeaderMap,
     path: HashMap<String, String>,
 ) -> Response {
-    let query = parse_query(&uri);
     let mut ctx = BenchmarkViewCtx::new(state, HashMap::new());
-    let mut req = layer_request(method, uri, headers, path, query);
+    let mut req = layer_request(method, uri, headers, path);
     run_detail_stack(&mut ctx, &mut req).await
 }
 
@@ -796,9 +825,8 @@ pub async fn run_article_update(
     path: HashMap<String, String>,
     form_values: HashMap<String, String>,
 ) -> Response {
-    let query = parse_query(&uri);
     let mut ctx = BenchmarkViewCtx::new(state, form_values);
-    let mut req = layer_request(method, uri, headers, path, query);
+    let mut req = layer_request(method, uri, headers, path);
     run_update_stack(&mut ctx, &mut req).await
 }
 
@@ -809,8 +837,7 @@ pub async fn run_article_delete(
     headers: HeaderMap,
     path: HashMap<String, String>,
 ) -> Response {
-    let query = parse_query(&uri);
     let mut ctx = BenchmarkViewCtx::new(state, HashMap::new());
-    let mut req = layer_request(method, uri, headers, path, query);
+    let mut req = layer_request(method, uri, headers, path);
     run_delete_stack(&mut ctx, &mut req).await
 }

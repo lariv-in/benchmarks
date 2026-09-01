@@ -7,3 +7,4 @@
 [submodule "odoo-benchmark/queue"]
 	path = odoo-benchmark/queue
 	url = https://github.com/OCA/queue
+	branch = 19.0

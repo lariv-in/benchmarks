@@ -7,23 +7,17 @@ cooldowns = ["1s"]
 # List of worker counts (number of concurrent goroutines making requests)
 workers = [1, 50, 500]
 
-# Named target HTTP servers to benchmark with configurable benchmarks list
-[[targets]]
-name = "Lariv Local Server"
-url = "http://localhost:8123"
-benchmarks = ["crud", "counter", "task", "websocket"]
-
 [[targets]]
 name = "Lariv RS Local Server"
 url = "http://localhost:8128"
 benchmarks = ["crud", "counter", "task", "websocket"]
 
-# [[targets]]
-# name = "Odoo Local Server"
-# url = "http://localhost:8126"
-# benchmarks = ["crud", "counter", "task", "websocket"]
-# 
-# [[targets]]
-# name = "Frappe Local Server"
-# url = "http://localhost:8127"
-# benchmarks = ["crud", "counter", "task", "websocket"]
+[[targets]]
+name = "Odoo Local Server"
+url = "http://localhost:8126"
+benchmarks = ["crud", "counter", "task", "websocket"]
+
+[[targets]]
+name = "Frappe Local Server"
+url = "http://localhost:8127"
+benchmarks = ["crud", "counter", "task", "websocket"]

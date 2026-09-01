@@ -5,6 +5,8 @@ use std::time::Instant;
 use futures_util::{SinkExt, StreamExt};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::header::ORIGIN;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
 use crate::conn::SharedConnTracker;
@@ -73,6 +75,10 @@ fn to_ws_url(base_url: &str) -> String {
     }
 }
 
+fn origin_from_base(base_url: &str) -> String {
+    base_url.trim_end_matches('/').to_string()
+}
+
 pub async fn run_websocket_benchmark(
     config: &RunConfig,
     client_size: &str,
@@ -86,29 +92,39 @@ pub async fn run_websocket_benchmark(
     let rps_buckets = Arc::new(RpsBuckets::new(config.duration));
     let req_bytes = build_ws_request_bytes(client_size, server_size);
     let ws_url = to_ws_url(&config.target.url);
+    let origin = origin_from_base(&config.target.url);
 
     let req_text = String::from_utf8(req_bytes.clone()).expect("ws payload is valid utf-8");
 
     let mut join_set = JoinSet::new();
     for _ in 0..config.num_workers {
         let ws_url = ws_url.clone();
+        let origin = origin.clone();
         let metrics = Arc::clone(&metrics);
         let rps_buckets = Arc::clone(&rps_buckets);
         let tracker = Arc::clone(&tracker);
         let req_text = req_text.clone();
         join_set.spawn(async move {
-            let connect_result = connect_async(&ws_url).await;
+            let connect_result = async {
+                let mut request = ws_url.as_str().into_client_request()?;
+                // Odoo's handshake requires Origin (RFC 6455 makes it optional
+                // for non-browser clients). Send the HTTP origin so the upgrade
+                // is accepted. Lariv/Frappe ignore unknown headers.
+                if let Ok(value) = origin.parse() {
+                    request.headers_mut().insert(ORIGIN, value);
+                }
+                connect_async(request).await
+            }
+            .await;
             let mut ws_stream = match connect_result {
                 Ok((stream, _)) => {
                     tracker.lock().incr();
                     stream
                 }
-                Err(_) => {
+                Err(e) => {
                     let err_count = metrics.errors.fetch_add(1, Ordering::Relaxed) + 1;
                     if err_count == 1 {
-                        tracing::warn!(
-                            "Websocket connection failed to {ws_url} (first error shown)"
-                        );
+                        tracing::warn!("Websocket connection failed to {ws_url}: {e}");
                     }
                     return;
                 }

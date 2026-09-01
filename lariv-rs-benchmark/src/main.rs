@@ -5,6 +5,9 @@ mod benchmark;
 
 use std::net::SocketAddr;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use lariv_rs::{
     app::{App, MountedApp},
     config::{AppConfig, AppConfigTag, ConfigCapability, ConfigTag},
@@ -49,7 +52,11 @@ where
     M: GetByTag<ConfigTag, CfgIdx, Value = ConfigCapability<Configs>>,
     Configs: GetByTag<AppConfigTag, AppCfgIdx, Value = AppConfig>,
     M: GetByTag<HttpTag, HttpIdx, Value = std::sync::Arc<lariv_rs::http::HttpCapability<Routes>>>,
-    M: GetByTag<lariv_rs::components::slots::SlotTag, SlotIdx, Value = lariv_rs::components::SharedChromeFolder>,
+    M: GetByTag<
+            lariv_rs::components::slots::SlotTag,
+            SlotIdx,
+            Value = lariv_rs::components::SharedChromeFolder,
+        >,
     M: ProvideRequestCaps + Clone + Send + Sync + 'static,
     Routes: MountRoutes + Clone,
 {

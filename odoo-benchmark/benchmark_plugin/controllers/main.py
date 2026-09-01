@@ -1,8 +1,12 @@
+import base64
+import hashlib
 import json
 from odoo import http
 from odoo.http import request, Response
 from odoo.service import model as service_model
-from odoo.addons.bus.websocket import WebsocketConnectionHandler, Websocket
+from odoo.addons.bus.websocket import Websocket
+
+_WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 
 SMALL_RESPONSE = {
     "type": "ping",
@@ -46,6 +50,13 @@ LARGE_RESPONSE = {
             }
         } for i in range(500)
     ]
+}
+
+# Pre-serialize echo payloads once at import time.
+_WS_RESPONSES = {
+    "small": json.dumps(SMALL_RESPONSE),
+    "medium": json.dumps(MEDIUM_RESPONSE),
+    "large": json.dumps(LARGE_RESPONSE),
 }
 
 
@@ -209,7 +220,17 @@ class BenchmarkController(http.Controller):
         if not sock:
             return Response("Websockets require Gevent evented server (--workers 0)", status=400)
 
-        response = WebsocketConnectionHandler._get_handshake_response(request.httprequest.headers)
+        # Do our own handshake: Odoo's bus handler requires Origin, which
+        # non-browser clients (RFC 6455) are allowed to omit.
+        key = request.httprequest.headers.get('sec-websocket-key')
+        if not key:
+            return Response("Missing Sec-WebSocket-Key", status=400)
+        accept = base64.b64encode(hashlib.sha1((key + _WS_GUID).encode()).digest()).decode()
+        response = Response(status=101, headers={
+            'Upgrade': 'websocket',
+            'Connection': 'Upgrade',
+            'Sec-WebSocket-Accept': accept,
+        })
         session = request.session
         httprequest = request.httprequest
 
@@ -224,13 +245,7 @@ class BenchmarkController(http.Controller):
                         query = data.get("query", "small")
                     except Exception:
                         query = "small"
-
-                    if query == "medium":
-                        ws._send(json.dumps(MEDIUM_RESPONSE))
-                    elif query == "large":
-                        ws._send(json.dumps(LARGE_RESPONSE))
-                    else:
-                        ws._send(json.dumps(SMALL_RESPONSE))
+                    ws._send(_WS_RESPONSES.get(query, _WS_RESPONSES["small"]))
             except Exception:
                 pass
 

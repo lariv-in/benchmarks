@@ -125,7 +125,10 @@ async fn raw_request(
         .header("Cookie", "environment=%7B%7D")
         .header("Accept-Encoding", "gzip");
     if body.is_some() {
-        builder = builder.header("Content-Type", "application/json");
+        // Spec is a raw integer body ("42"), not a JSON object. Frappe's
+        // whitelist layer returns 417 Invalid request arguments when this
+        // is labeled application/json.
+        builder = builder.header("Content-Type", "text/plain");
     }
     let request = builder.body(Full::new(body_bytes.clone())).ok()?;
 

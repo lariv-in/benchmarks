@@ -1,6 +1,7 @@
 use frunk::hlist::HList;
 
 use lariv_rs::http::{HttpCapability, MountRoutes, Route, RouteRegistrar};
+use lariv_rs::tag::Tagged;
 
 use super::handlers;
 
@@ -18,11 +19,29 @@ pub struct WebsocketRouteTag;
 #[derive(Clone, Copy, Default)]
 pub struct Hook;
 
+#[allow(
+    clippy::type_complexity,
+    reason = "HList of this plugin's routes plus prior plugins' R"
+)]
 impl<R> RouteRegistrar<HttpCapability<R>> for Hook
 where
     R: HList + MountRoutes + Clone,
 {
-    type Output = HttpCapability<impl HList + MountRoutes + Clone>;
+    type Output = HttpCapability<
+        frunk::HList![
+            Tagged<ArticlesListRouteTag, Route>,
+            Tagged<ArticlesCreateRouteTag, Route>,
+            Tagged<ArticlesDetailRouteTag, Route>,
+            Tagged<ArticlesUpdateRouteTag, Route>,
+            Tagged<ArticlesDeleteRouteTag, Route>,
+            Tagged<TruncateRouteTag, Route>,
+            Tagged<CounterRouteTag, Route>,
+            Tagged<TaskSubmitRouteTag, Route>,
+            Tagged<TaskStatusRouteTag, Route>,
+            Tagged<WebsocketRouteTag, Route>,
+            ...R
+        ],
+    >;
 
     fn register_routes(self, http: HttpCapability<R>) -> Self::Output {
         http.prepend::<WebsocketRouteTag>(Route::get("/api/ws", handlers::websocket::ws_handler))
@@ -30,10 +49,7 @@ where
                 "/api/task/{id}",
                 handlers::task::task_status,
             ))
-            .prepend::<TaskSubmitRouteTag>(Route::post(
-                "/api/task",
-                handlers::task::submit_task,
-            ))
+            .prepend::<TaskSubmitRouteTag>(Route::post("/api/task", handlers::task::submit_task))
             .prepend::<CounterRouteTag>(Route::post(
                 "/api/counter",
                 handlers::counter::increment_counter,

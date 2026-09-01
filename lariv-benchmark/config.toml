@@ -1,6 +1,0 @@
-Debug = false
-DBType = "Postgres"
-Address = ":8123"
-
-[PostgresConfig]
-  DSN = "host=/run/postgresql user=postgres dbname=lariv_benchmark port=5432 sslmode=disable"
