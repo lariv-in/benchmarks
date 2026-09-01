@@ -14,11 +14,16 @@ url = "http://localhost:8123"
 benchmarks = ["crud", "counter", "task", "websocket"]
 
 [[targets]]
-name = "Odoo Local Server"
-url = "http://localhost:8126"
+name = "Lariv RS Local Server"
+url = "http://localhost:8128"
 benchmarks = ["crud", "counter", "task", "websocket"]
 
-[[targets]]
-name = "Frappe Local Server"
-url = "http://localhost:8127"
-benchmarks = ["crud", "counter", "task", "websocket"]
+# [[targets]]
+# name = "Odoo Local Server"
+# url = "http://localhost:8126"
+# benchmarks = ["crud", "counter", "task", "websocket"]
+# 
+# [[targets]]
+# name = "Frappe Local Server"
+# url = "http://localhost:8127"
+# benchmarks = ["crud", "counter", "task", "websocket"]

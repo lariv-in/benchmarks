@@ -4,6 +4,7 @@ import (
 	"embed"
 
 	"github.com/lariv-in/lariv"
+	"github.com/lariv-in/lariv/components"
 	"github.com/lariv-in/lariv/registry"
 	"github.com/lariv-in/lariv/views"
 )
@@ -26,6 +27,9 @@ func GetPlugin() registry.Pair[string, lariv.Plugin] {
 			}),
 			Views: lariv.PluginStages(func() lariv.PluginFeatures[*views.View] {
 				return pluginViews()
+			}),
+			Pages: lariv.PluginStages(func() lariv.PluginFeatures[components.PageInterface] {
+				return pluginPages()
 			}),
 			Routes: lariv.PluginStages(func() lariv.PluginFeatures[lariv.Route] {
 				return pluginRoutes()
