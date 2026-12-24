@@ -1,0 +1,7 @@
+[pgdb]
+DSN = "postgres://postgres@localhost:5432/lariv_benchmark?host=/run/postgresql&sslmode=disable&pool_max_conns=100"
+defaultCountry = "IN"
+
+[http_server]
+Network = "tcp"
+Address = "0.0.0.0:8123"

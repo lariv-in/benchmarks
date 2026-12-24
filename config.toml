@@ -8,8 +8,8 @@ cooldowns = ["1s"]
 workers = [1, 50, 500]
 
 [[targets]]
-name = "Lariv RS Local Server"
-url = "http://localhost:8128"
+name = "Lariv Local Server"
+url = "http://localhost:8123"
 benchmarks = ["crud", "counter", "task", "websocket"]
 
 [[targets]]
