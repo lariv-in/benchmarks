@@ -60,6 +60,7 @@ func GetPlugin() core.Plugin {
 type registerPhase struct{}
 
 func (registerPhase) Begin(app *core.App) error {
+	app.SetItem(articleModel, "models", "benchmark", "article")
 	if err := installMigrations(app); err != nil {
 		return err
 	}

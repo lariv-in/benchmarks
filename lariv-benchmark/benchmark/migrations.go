@@ -20,7 +20,6 @@ func installMigrations(app *core.App) error {
 		Version: 1,
 		Up: func(ctx context.Context, tx pgx.Tx) error {
 			stmts := []string{
-				`CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public`,
 				`CREATE TABLE IF NOT EXISTS articles (
 					id bigserial PRIMARY KEY,
 					title text NOT NULL,
@@ -28,8 +27,14 @@ func installMigrations(app *core.App) error {
 					created_at timestamptz NOT NULL DEFAULT now(),
 					updated_at timestamptz NOT NULL DEFAULT now()
 				)`,
-				`CREATE INDEX IF NOT EXISTS articles_title_trgm ON articles USING gin (title public.gin_trgm_ops)`,
 			}
+			trgm, err := articleModel.TrigramIndexSQL(articleTitle)
+			if err != nil {
+				return err
+			}
+			// Execute extension first so public.gin_trgm_ops exists before index creation.
+			stmts = append([]string{trgm[0]}, stmts...)
+			stmts = append(stmts, trgm[1:]...)
 			for _, stmt := range stmts {
 				if _, err := tx.Exec(ctx, stmt); err != nil {
 					return err
